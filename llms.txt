@@ -1,0 +1,29 @@
+# @wthek/graphql-error-formatter
+
+> GraphQL (Apollo Server & GraphQL Yoga) error formatter for `http-error-kit`.
+
+## Overview
+`@wthek/graphql-error-formatter` translates `KitHttpError` and `KitGeneralError` instances thrown in GraphQL resolvers into standard GraphQL `extensions` (`code`, `statusCode`, `http.status`, `kitError`).
+
+## Installation
+```bash
+npm install @wthek/graphql-error-formatter
+```
+
+## Quick Start (Apollo Server)
+```typescript
+import { ApolloServer } from "@apollo/server";
+import { formatGraphQLError } from "@wthek/graphql-error-formatter";
+
+const server = new ApolloServer({
+  typeDefs,
+  resolvers,
+  formatError: (formattedError, error) =>
+    formatGraphQLError(formattedError, error, { maskUnknownErrors: true }),
+});
+```
+
+## Safety Rules for AI Agents
+1. Throw `http-error-kit` errors directly inside GraphQL resolvers.
+2. Wire `formatGraphQLError` into Apollo Server's `formatError` or use `toGraphQLErrorExtensions` in GraphQL Yoga.
+
