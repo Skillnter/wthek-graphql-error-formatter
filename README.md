@@ -13,6 +13,8 @@ _Built for applications powered by [http-error-kit][http-error-kit], this format
 [![Dependencies](https://img.shields.io/badge/dependencies-2-brightgreen.svg)](https://www.npmjs.com/package/@wthek/graphql-error-formatter)
 [![GitHub license](https://img.shields.io/github/license/Skillnter/wthek-graphql-error-formatter?color=brightgreen)](LICENSE)<!-- Package, Size & License --><!-- CI, Quality & Security -->
 ![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/Skillnter/wthek-graphql-error-formatter/main.yml)
+[![Codacy Badge](https://app.codacy.com/project/badge/Coverage/322badc1b46f4680b6c30ff34ded8991)](https://app.codacy.com/gh/Skillnter/wthek-graphql-error-formatter/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_coverage)
+[![Codacy Badge](https://app.codacy.com/project/badge/Grade/322badc1b46f4680b6c30ff34ded8991)](https://app.codacy.com/gh/Skillnter/wthek-graphql-error-formatter/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade)
 [![Socket Badge](https://socket.dev/api/badge/npm/package/@wthek/graphql-error-formatter/)](https://socket.dev/npm/package/@wthek/graphql-error-formatter/overview/)
 [![Known Vulnerabilities](https://snyk.io/test/npm/@wthek/graphql-error-formatter/badge.svg)](https://snyk.io/test/npm/@wthek/graphql-error-formatter)
 [![GitHub Issues](https://img.shields.io/github/issues/Skillnter/wthek-graphql-error-formatter)](https://github.com/Skillnter/wthek-graphql-error-formatter/issues)<!-- CI, Quality & Security -->
