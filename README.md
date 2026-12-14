@@ -66,6 +66,8 @@ npm install @wthek/graphql-error-formatter http-error-kit
 ```
 
 > **Peer dependency:** install `http-error-kit` 2.x next to this package, as above. Your app and this package then share one copy of the kit, including its formatter configuration.
+>
+> **Node.js versions:** this package runs on Node.js 18 or later, but your GraphQL server may need more: Apollo Server 5 needs Node.js 20 or later, and GraphQL Yoga 6 needs Node.js 22.15 or later.
 
 ## Usage
 
