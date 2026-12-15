@@ -1,28 +1,33 @@
 import {
-  INTERNAL_SERVER_ERROR,
-  getStatusDescription,
-} from "http-response-status-code";
+  isKitError,
+  serializeKitError,
+  type ISerializedKitError,
+} from "http-error-kit";
 import { STATUS_TO_GRAPHQL_CODE } from "../constants";
 import type {
   IKitGraphQLErrorOptions,
   IKitGraphQLErrorResult,
 } from "../interfaces";
 
+/** How many wrapping errors are unwrapped, so a cyclic chain can't loop. */
+const MAX_UNWRAP_DEPTH = 10;
+
 /**
  * Maps an HTTP status code to a standard GraphQL error extension code.
  *
- * @param {number} statusCode HTTP status code (e.g., `404`).
- * @returns {string} GraphQL extension error code (defaults to `"BAD_USER_INPUT"` for 4xx, `"INTERNAL_SERVER_ERROR"` for 5xx).
+ * @param {number} statusCode - HTTP status code (e.g., `404`).
+ * @returns {string} The code: from `STATUS_TO_GRAPHQL_CODE`, otherwise
+ *   `"BAD_USER_INPUT"` for 4xx and `"INTERNAL_SERVER_ERROR"` for the rest.
  *
  * @example
  * ```typescript
- * import { httpStatusToGraphQLCode } from "@wthek/graphql-error-formatter";
- *
- * const code = httpStatusToGraphQLCode(401); // "UNAUTHENTICATED"
+ * httpStatusToGraphQLCode(401); // "UNAUTHENTICATED"
  * ```
  */
 export function httpStatusToGraphQLCode(statusCode: number): string {
-  if (STATUS_TO_GRAPHQL_CODE[statusCode]) {
+  if (
+    Object.prototype.hasOwnProperty.call(STATUS_TO_GRAPHQL_CODE, statusCode)
+  ) {
     return STATUS_TO_GRAPHQL_CODE[statusCode];
   }
   if (statusCode >= 400 && statusCode < 500) {
@@ -32,93 +37,114 @@ export function httpStatusToGraphQLCode(statusCode: number): string {
 }
 
 /**
- * Unwraps `GraphQLError.originalError` when present.
+ * Checks whether a value is a `GraphQLError` from any copy of `graphql`,
+ * without importing it.
  *
- * @param {unknown} error Caught GraphQL or resolver error.
- * @returns {unknown} The underlying `originalError` if present, otherwise `error`.
+ * @param {unknown} value - The value to check.
+ * @returns {boolean} `true` for a `GraphQLError` or a subclass.
  */
-export function unwrapOriginalError(error: unknown): unknown {
-  if (
-    typeof error === "object" &&
-    error !== null &&
-    "originalError" in error &&
-    (error as { originalError?: unknown }).originalError !== undefined
-  ) {
-    return (error as { originalError: unknown }).originalError;
-  }
-  return error;
+export function isGraphQLErrorLike(value: unknown): value is Error & {
+  originalError?: unknown;
+  extensions?: Record<string, unknown>;
+} {
+  return (
+    value instanceof Error &&
+    Object.prototype.toString.call(value) === "[object GraphQLError]"
+  );
 }
 
 /**
- * Logs an unwrapped GraphQL error using `console.error` or a custom logger callback.
+ * Returns the error a resolver threw: unwraps `GraphQLError`s through their
+ * `originalError` (graphql 16 and 17) or `cause` (Apollo Server 6).
  *
- * @param {unknown} error Unwrapped error value.
- * @param {IKitGraphQLErrorOptions["log"]} log Logger configuration.
+ * @param {unknown} error - The error the server passed to the formatter.
+ * @returns {unknown} The innermost wrapped error, or `error` itself.
+ */
+export function unwrapOriginalError(error: unknown): unknown {
+  let current = error;
+  for (let depth = 0; depth < MAX_UNWRAP_DEPTH; depth++) {
+    if (!isGraphQLErrorLike(current)) return current;
+    const inner =
+      current.originalError ?? (current as { cause?: unknown }).cause;
+    if (inner === undefined || inner === null) return current;
+    current = inner;
+  }
+  return current;
+}
+
+/**
+ * Logs an error as the `log` option asks: with `console.error` for `true`, with
+ * the given function for a function, and not at all otherwise.
+ *
+ * @param {unknown} error - The unwrapped error.
+ * @param {IKitGraphQLErrorOptions["log"]} log - The `log` option.
+ * @returns {void} Does not return a value.
  */
 export function logGraphQLError(
   error: unknown,
   log: IKitGraphQLErrorOptions["log"],
 ): void {
-  if (!log) return;
   if (typeof log === "function") {
     log(error);
-  } else {
+  } else if (log) {
     console.error(error);
   }
 }
 
 /**
- * Extracts GraphQL extensions from a `KitHttpError` or `KitGeneralError`.
+ * Picks the client-facing message: a kit error's own message, otherwise the
+ * one the serialized body carries (the exposed message of a 4xx, or the
+ * status phrase).
  *
- * @param {object} error A `KitHttpError` or `KitGeneralError` instance.
- * @returns {IKitGraphQLErrorResult} Structured GraphQL error result.
+ * @param {unknown} error - The unwrapped error.
+ * @param {ISerializedKitError} out - Its serialized form.
+ * @returns {string} The message.
  */
-export function extractGraphQLKitError(error: {
-  message: string;
-  getInputs: () => { statusCode?: unknown } | null | undefined;
-  toJSON?: () => unknown;
-}): IKitGraphQLErrorResult {
-  const statusCode =
-    (error.getInputs()?.statusCode as number | undefined) ??
-    INTERNAL_SERVER_ERROR;
-  const payload =
-    typeof error.toJSON === "function"
-      ? (error.toJSON() as Record<string, unknown>)
-      : { message: error.message, statusCode };
-  const code = httpStatusToGraphQLCode(statusCode);
-  const message =
-    (typeof payload.message === "string" && payload.message) ||
-    (typeof payload.title === "string" && payload.title) ||
-    error.message;
-
-  return {
-    message,
-    statusCode,
-    code,
-    extensions: {
-      code,
-      statusCode,
-      http: { status: statusCode },
-      kitError: payload,
-    },
-  };
+function messageOf(error: unknown, out: ISerializedKitError): string {
+  if (isKitError(error) && (error as Error).message) {
+    return (error as Error).message;
+  }
+  const body = (out.body ?? {}) as Record<string, unknown>;
+  for (const key of ["detail", "message", "title"]) {
+    if (typeof body[key] === "string" && body[key]) return body[key] as string;
+  }
+  return "Internal Server Error";
 }
 
 /**
- * Builds a masked 500 `INTERNAL_SERVER_ERROR` GraphQL result for unknown errors.
+ * Builds the GraphQL message and extensions for an unwrapped error, or returns
+ * `null` when the error should be left as the server formatted it: GraphQL's
+ * own errors, and unknown errors when `maskUnknownErrors` is `false`.
  *
- * @returns {IKitGraphQLErrorResult} Masked GraphQL error result.
+ * @param {unknown} error - The unwrapped error.
+ * @param {IKitGraphQLErrorOptions} options - The options.
+ * @returns {IKitGraphQLErrorResult | null} The result, or `null`.
  */
-export function buildUnknownGraphQLError(): IKitGraphQLErrorResult {
-  const message = getStatusDescription(INTERNAL_SERVER_ERROR);
+export function buildGraphQLErrorResult(
+  error: unknown,
+  { maskUnknownErrors = true, http = false }: IKitGraphQLErrorOptions,
+): IKitGraphQLErrorResult | null {
+  if (isGraphQLErrorLike(error)) return null;
+  const out = serializeKitError(error, {
+    handleUnknownErrors: maskUnknownErrors,
+  });
+  if (!out) return null;
+  const code = httpStatusToGraphQLCode(out.status);
+  const extensions: Record<string, unknown> = {
+    code,
+    statusCode: out.status,
+  };
+  if (isKitError(error)) extensions.kitError = out.body;
+  if (http) {
+    extensions.http =
+      Object.keys(out.headers).length > 0
+        ? { status: out.status, headers: out.headers }
+        : { status: out.status };
+  }
   return {
-    message,
-    statusCode: INTERNAL_SERVER_ERROR,
-    code: "INTERNAL_SERVER_ERROR",
-    extensions: {
-      code: "INTERNAL_SERVER_ERROR",
-      statusCode: INTERNAL_SERVER_ERROR,
-      http: { status: INTERNAL_SERVER_ERROR },
-    },
+    message: messageOf(error, out),
+    statusCode: out.status,
+    code,
+    extensions,
   };
 }

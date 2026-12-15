@@ -20,4 +20,3 @@ export const STATUS_TO_GRAPHQL_CODE: Record<number, string> = {
   501: "NOT_IMPLEMENTED",
   503: "SERVICE_UNAVAILABLE",
 };
-

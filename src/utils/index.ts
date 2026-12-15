@@ -1,7 +1,7 @@
 export {
   httpStatusToGraphQLCode,
+  isGraphQLErrorLike,
   unwrapOriginalError,
   logGraphQLError,
-  extractGraphQLKitError,
-  buildUnknownGraphQLError,
+  buildGraphQLErrorResult,
 } from "./graphql-error.util";

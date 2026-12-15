@@ -1,29 +1,63 @@
 # @wthek/graphql-error-formatter
 
-> GraphQL (Apollo Server & GraphQL Yoga) error formatter for `http-error-kit`.
+> Apollo Server and GraphQL Yoga error formatting for `http-error-kit` 2.x. graphql 16 and 17.
 
 ## Overview
-`@wthek/graphql-error-formatter` translates `KitHttpError` and `KitGeneralError` instances thrown in GraphQL resolvers into standard GraphQL `extensions` (`code`, `statusCode`, `http.status`, `kitError`).
+`@wthek/graphql-error-formatter` gives `http-error-kit` errors (`KitHttpError`, `KitGeneralError`) thrown in resolvers their message, a GraphQL `code` (`NOT_FOUND`, `UNAUTHENTICATED`, ...), `statusCode` and the kit error's JSON body as `extensions.kitError` (Problem Details when it's on). Other resolver errors are masked by default as "Internal Server Error" (a 4xx `status` is kept). GraphQL's own errors (syntax, validation, `GraphQLError`s you throw) pass through. No `http` extension unless `http: true`, so one failing field doesn't change the HTTP status of the whole response.
 
 ## Installation
 ```bash
-npm install @wthek/graphql-error-formatter
+npm install @wthek/graphql-error-formatter http-error-kit
 ```
 
-## Quick Start (Apollo Server)
+## Quick Start
 ```typescript
+// Apollo Server
 import { ApolloServer } from "@apollo/server";
 import { formatGraphQLError } from "@wthek/graphql-error-formatter";
 
 const server = new ApolloServer({
   typeDefs,
   resolvers,
-  formatError: (formattedError, error) =>
-    formatGraphQLError(formattedError, error, { maskUnknownErrors: true }),
+  formatError: (formattedError, error) => formatGraphQLError(formattedError, error),
 });
 ```
 
-## Safety Rules for AI Agents
-1. Throw `http-error-kit` errors directly inside GraphQL resolvers.
-2. Wire `formatGraphQLError` into Apollo Server's `formatError` or use `toGraphQLErrorExtensions` in GraphQL Yoga.
+```typescript
+// GraphQL Yoga
+import { createYoga } from "graphql-yoga";
+import { createYogaMaskError } from "@wthek/graphql-error-formatter";
 
+const yoga = createYoga({ schema, maskedErrors: { maskError: createYogaMaskError() } });
+```
+
+```typescript
+// Resolvers
+import { NotFoundError } from "http-error-kit";
+const resolvers = { Query: { user: () => { throw new NotFoundError("User not found"); } } };
+```
+
+## API Reference
+
+### `formatGraphQLError(formattedError, error, options?: IKitGraphQLErrorOptions)`
+Apollo Server `formatError`. Returns Apollo's formatted error with the kit message and extensions, a masked error, or Apollo's error unchanged for GraphQL's own errors. Never adds `extensions.http`.
+
+### `createYogaMaskError(options?: IKitGraphQLErrorOptions)`
+Returns Yoga's `maskedErrors.maskError` function `(error, message, isDev?) => Error`. Keeps the error's path and locations; also handles kit errors thrown in the context factory.
+
+### `toGraphQLErrorExtensions(error, options?: IKitGraphQLErrorOptions)`
+Returns `{ message, statusCode, code, extensions }`, or `null` for GraphQL's own errors and for unknown errors when `maskUnknownErrors` is `false`.
+
+### `unwrapOriginalError(error)`, `httpStatusToGraphQLCode(status)`, `STATUS_TO_GRAPHQL_CODE`
+Helpers: the resolver's error behind a `GraphQLError` (through `originalError` or `cause`), and the status-to-code map.
+
+#### Options (`IKitGraphQLErrorOptions`)
+- `log` (`boolean | ((error: unknown) => void)`, default: `false`): logs the resolver's error.
+- `maskUnknownErrors` (`boolean`, default: `true`): masks resolver errors that aren't kit errors (a 4xx `status` is kept, with its message when `expose` is true). When `false`, they are left as the server formatted them.
+- `http` (`boolean`, default: `false`): adds `extensions.http` (status and headers), which Yoga uses for the HTTP response. Ignored by `formatGraphQLError`.
+
+## Safety Rules for AI Agents
+1. Throw errors from `http-error-kit` inside resolvers.
+2. Apollo: `formatError: (formattedError, error) => formatGraphQLError(formattedError, error)`. Yoga: `maskedErrors: { maskError: createYogaMaskError() }`.
+3. Keep `maskUnknownErrors` on (the default) in production.
+4. Don't enable `http: true` for field errors.
